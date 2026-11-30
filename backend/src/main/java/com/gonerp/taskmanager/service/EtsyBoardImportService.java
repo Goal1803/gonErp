@@ -44,6 +44,8 @@ import java.util.regex.Pattern;
 public class EtsyBoardImportService {
 
     static final String DRAFT_COLUMN = "Draft";
+    static final String IMPORT_LABEL = "CSV Imported";
+    private static final String IMPORT_LABEL_COLOR = "#00838F";
     private static final Pattern DIGIT_RUN = Pattern.compile("\\d+");
     // A variation name: starts with a letter, no colon/newline, reasonable length.
     private static final Pattern VARIATION_KEY = Pattern.compile("^[A-Za-z][^:\\n]{0,80}$");
@@ -55,6 +57,7 @@ public class EtsyBoardImportService {
     private final CardRepository cardRepository;
     private final CardMemberRepository cardMemberRepository;
     private final CardActivityRepository cardActivityRepository;
+    private final CardLabelRepository cardLabelRepository;
     private final UserRepository userRepository;
     private final BoardEventPublisher eventPublisher;
     private final EtsyImportFileReader fileReader;
@@ -113,6 +116,7 @@ public class EtsyBoardImportService {
                 .columnTitle(draft.getTitle())
                 .build();
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        CardLabel[] importLabel = {null}; // resolved/created on the first card actually created
 
         for (String orderId : allIds) {
             Map<String, String> order = ordersById.get(orderId);
@@ -149,8 +153,9 @@ public class EtsyBoardImportService {
             try {
                 // Each new card goes to the top of Draft (position 1); existing cards shift down.
                 Card card = tx.execute(status -> {
+                    if (importLabel[0] == null) importLabel[0] = findOrCreateImportLabel(board);
                     cardRepository.shiftPositionsFrom(draft.getId(), 1, 1);
-                    return createCard(draft, currentUser, orderId, order, items, sku, 1);
+                    return createCard(draft, currentUser, orderId, order, items, sku, 1, importLabel[0]);
                 });
                 existing.put(orderId, new ExistingCard(card.getId(), card.getName(), false,
                         draft.getTitle(), board.getId(), board.getName()));
@@ -160,6 +165,7 @@ public class EtsyBoardImportService {
                 eventPublisher.publish(board.getId(), "CARD_CREATED", card.getId(), draft.getId(),
                         currentUser.getUserName(), CardSummaryResponse.from(card));
             } catch (Exception e) {
+                importLabel[0] = null; // a rolled-back tx may have discarded a just-created label
                 log.warn("Etsy board import: failed to create card for order {}: {}", orderId, e.getMessage());
                 result.getSkipped().add(skip.reasonCode("ERROR")
                         .reason("Error: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()))
@@ -210,8 +216,18 @@ public class EtsyBoardImportService {
 
     // ===================== card creation =====================
 
+    /** The board's "CSV Imported" label (matched case-insensitively), created if missing. */
+    private CardLabel findOrCreateImportLabel(Board board) {
+        return cardLabelRepository.findByBoardId(board.getId()).stream()
+                .filter(l -> l.getName() != null && IMPORT_LABEL.equalsIgnoreCase(l.getName().trim()))
+                .findFirst()
+                .orElseGet(() -> cardLabelRepository.save(CardLabel.builder()
+                        .name(IMPORT_LABEL).color(IMPORT_LABEL_COLOR).textColor("#ffffff").board(board).build()));
+    }
+
     private Card createCard(BoardColumn draft, User currentUser, String orderId,
-                            Map<String, String> order, List<Map<String, String>> items, String sku, int position) {
+                            Map<String, String> order, List<Map<String, String>> items, String sku, int position,
+                            CardLabel label) {
         Card card = Card.builder()
                 .name(orderId)
                 .description(buildDescription(order, items))
@@ -221,6 +237,7 @@ public class EtsyBoardImportService {
                 .position(position)
                 .column(draft)
                 .build();
+        card.getLabels().add(label);
         card = cardRepository.save(card);
         card.getMembers().add(cardMemberRepository.save(CardMember.builder().card(card).user(currentUser).build()));
         cardActivityRepository.save(CardActivity.builder()

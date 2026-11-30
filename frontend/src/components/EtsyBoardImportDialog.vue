@@ -21,7 +21,7 @@
         <div class="text-caption text-cyan-4 q-pa-sm"
           style="background: rgba(0,188,212,0.08); border-radius: 6px; border: 1px solid rgba(0,188,212,0.15)">
           One card per order is created in the <b>Draft</b> column (name = order ID, description = item options,
-          personalization and customer address). Orders whose ID already appears in a card name on any
+          personalization and customer address), tagged with the <b>CSV Imported</b> label. Orders whose ID already appears in a card name on any
           POD Order board (archived cards included) are skipped.
         </div>
         <div class="text-caption text-grey-5">
