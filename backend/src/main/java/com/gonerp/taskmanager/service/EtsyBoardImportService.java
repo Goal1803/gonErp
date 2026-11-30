@@ -248,9 +248,9 @@ public class EtsyBoardImportService {
             if (itemSku != null) d.append("<b>SKU:</b> ").append(esc(itemSku)).append("<br>");
             for (String[] kv : splitVariations(val(it, "Variations"))) {
                 String key = kv[0];
-                String value = kv[1].replaceAll("^\\s*\\n", "").replaceAll("\\n\\s*$", "").trim();
+                String value = cleanVariationValue(kv[1]);
                 if (value.isEmpty()) continue;
-                String html = esc(value).replace("\n", "<br>");
+                String html = valueToHtml(value);
                 if (key == null) {
                     d.append(html).append("<br>");
                 } else if (value.contains("\n")) {
@@ -330,6 +330,37 @@ public class EtsyBoardImportService {
             start = sep + 1;
         }
         return out;
+    }
+
+    /**
+     * Same clean-up the E-commerce importer applies to option/personalization
+     * values (blank lines around the block removed, inner line breaks kept),
+     * plus: CR/LF normalized, zero-width characters dropped, trailing spaces
+     * per line dropped, and a stray leading ":" removed (option names typed as
+     * "Custom name :" produce "Custom name ::Value").
+     */
+    static String cleanVariationValue(String raw) {
+        if (raw == null) return "";
+        String v = raw.replace("\r\n", "\n").replace('\r', '\n')
+                .replaceAll("[\u200B\u200C\u200D\uFEFF]", "")
+                .replaceAll("[ \t\u00A0]+\n", "\n")
+                .replaceAll("^\\s*\\n", "")
+                .replaceAll("\\n\\s*$", "")
+                .trim();
+        return v.replaceFirst("^:+\\s*", "");
+    }
+
+    /**
+     * Escapes a value for the card description and keeps its layout the way the
+     * E-commerce order page shows it in a {@code <pre>}: line breaks → {@code <br>},
+     * runs of spaces and tabs kept (HTML would otherwise collapse them).
+     */
+    static String valueToHtml(String value) {
+        String h = esc(value).replace("\t", "    ");
+        h = h.replaceAll("(?m)^ ", "&nbsp;");      // leading space of a line
+        h = h.replace("  ", " &nbsp;");            // runs of spaces
+        h = h.replace("  ", " &nbsp;");            // (odd-length runs)
+        return h.replace("\n", "<br>");
     }
 
     // ===================== duplicate detection =====================

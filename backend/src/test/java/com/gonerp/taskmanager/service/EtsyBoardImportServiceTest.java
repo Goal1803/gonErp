@@ -76,5 +76,23 @@ class EtsyBoardImportServiceTest {
     @Test
     void decodesNumericEntities() {
         assertEquals("Pet's Name & Design", EtsyImportFileReader.decode("Pet&#39;s Name &amp; Design"));
+        assertEquals("Avery's 60\" x 80\"", EtsyImportFileReader.decode("Avery&#039;s 60&quot; x 80&quot;"));
+    }
+
+    @Test
+    void variationValueCleanUp() {
+        // blank lines around the block dropped, inner blank line kept, CRLF normalized, trailing spaces per line dropped
+        assertEquals("Signature Drinks\n\nThe Cashew",
+                EtsyBoardImportService.cleanVariationValue("\r\n  \r\nSignature Drinks  \r\n\r\nThe Cashew \n\n"));
+        // stray colon from an option named "Custom name :"
+        assertEquals("Mrs. Whitmore", EtsyBoardImportService.cleanVariationValue(":Mrs. Whitmore"));
+        // zero-width characters removed
+        assertEquals("Anna", EtsyBoardImportService.cleanVariationValue("​An‍na﻿"));
+    }
+
+    @Test
+    void variationValueHtmlKeepsLayoutAndEscapes() {
+        assertEquals("The Greens &nbsp;— &nbsp;Light<br>&nbsp; Green &lt;b&gt;",
+                EtsyBoardImportService.valueToHtml("The Greens  —  Light\n  Green <b>"));
     }
 }
