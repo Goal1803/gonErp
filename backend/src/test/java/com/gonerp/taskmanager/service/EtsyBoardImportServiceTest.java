@@ -58,7 +58,41 @@ class EtsyBoardImportServiceTest {
     }
 
     @Test
+    void ordersSortedOldestFirstSameDayByReversedFileRow() {
+        // Etsy file order: newest first. Same-day IDs deliberately not chronological.
+        var orders = new java.util.LinkedHashMap<String, java.util.Map<String, String>>();
+        orders.put("4251000000", java.util.Map.of("Sale Date", "12/1/26"));
+        orders.put("4249000000", java.util.Map.of("Sale Date", "11/27/26")); // later on 27 Nov
+        orders.put("4250286717", java.util.Map.of("Sale Date", "11/27/26")); // earlier on 27 Nov
+        orders.put("4248000000", java.util.Map.of("Sale Date", "11/3/26"));
+        var items = new java.util.HashMap<String, List<java.util.Map<String, String>>>();
+        items.put("4247000000", List.of(java.util.Map.of("Sale Date", "11/21/26"))); // only in items file
+        var ids = new java.util.LinkedHashSet<String>(orders.keySet());
+        ids.addAll(items.keySet());
+        assertEquals(List.of("4248000000", "4247000000", "4250286717", "4249000000", "4251000000"),
+                EtsyBoardImportService.sortOldestFirst(ids, orders, items));
+    }
+
+    @Test
     void decodesNumericEntities() {
         assertEquals("Pet's Name & Design", EtsyImportFileReader.decode("Pet&#39;s Name &amp; Design"));
+        assertEquals("Avery's 60\" x 80\"", EtsyImportFileReader.decode("Avery&#039;s 60&quot; x 80&quot;"));
+    }
+
+    @Test
+    void variationValueCleanUp() {
+        // blank lines around the block dropped, inner blank line kept, CRLF normalized, trailing spaces per line dropped
+        assertEquals("Signature Drinks\n\nThe Cashew",
+                EtsyBoardImportService.cleanVariationValue("\r\n  \r\nSignature Drinks  \r\n\r\nThe Cashew \n\n"));
+        // stray colon from an option named "Custom name :"
+        assertEquals("Mrs. Whitmore", EtsyBoardImportService.cleanVariationValue(":Mrs. Whitmore"));
+        // zero-width characters removed
+        assertEquals("Anna", EtsyBoardImportService.cleanVariationValue("​An‍na﻿"));
+    }
+
+    @Test
+    void variationValueHtmlKeepsLayoutAndEscapes() {
+        assertEquals("The Greens &nbsp;— &nbsp;Light<br>&nbsp; Green &lt;b&gt;",
+                EtsyBoardImportService.valueToHtml("The Greens  —  Light\n  Green <b>"));
     }
 }
