@@ -210,7 +210,42 @@ public class BoardService {
         if (request.getCoverColor() != null) board.setCoverColor(request.getCoverColor());
         if (request.getAutoArchiveDays() != null) board.setAutoArchiveDays(request.getAutoArchiveDays() <= 0 ? null : request.getAutoArchiveDays());
         if (request.getArchiveColumnIds() != null) board.setArchiveColumnIds(request.getArchiveColumnIds());
+        changeBoardTypeIfRequested(board, request.getBoardType());
         return BoardSummaryResponse.from(boardRepository.save(board));
+    }
+
+    /**
+     * Only GENERAL <-> POD_ORDER is allowed: neither type keeps extra per-card data,
+     * so existing cards and columns stay as they are. POD_DESIGN boards carry
+     * DesignDetail records and fixed columns, so they cannot be switched either way.
+     * Switching to POD_ORDER adds a "Draft" column in front if the board has none
+     * (the Etsy import drops new cards there).
+     */
+    private void changeBoardTypeIfRequested(Board board, String requested) {
+        if (requested == null || requested.isBlank()) return;
+        BoardType target;
+        try {
+            target = BoardType.valueOf(requested);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Unknown board type: " + requested);
+        }
+        BoardType current = board.getBoardType() == null ? BoardType.GENERAL : board.getBoardType();
+        if (target == current) return;
+        if (current == BoardType.POD_DESIGN || target == BoardType.POD_DESIGN) {
+            throw new IllegalArgumentException("Board type can only be switched between General and POD Order");
+        }
+        board.setBoardType(target);
+        if (target == BoardType.POD_ORDER) {
+            List<BoardColumn> columns = boardColumnRepository.findByBoardIdOrderByPositionAsc(board.getId());
+            boolean hasDraft = columns.stream()
+                    .anyMatch(c -> c.getTitle() != null && "Draft".equalsIgnoreCase(c.getTitle().trim()));
+            if (!hasDraft) {
+                for (BoardColumn c : columns) c.setPosition(c.getPosition() + 1);
+                boardColumnRepository.saveAll(columns);
+                int first = columns.isEmpty() ? 1 : Math.max(1, columns.get(0).getPosition() - 1);
+                boardColumnRepository.save(BoardColumn.builder().title("Draft").position(first).board(board).build());
+            }
+        }
     }
 
     public void delete(Long id) {

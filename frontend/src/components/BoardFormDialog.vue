@@ -26,6 +26,21 @@
           <template #prepend><q-icon name="category" color="grey-5" /></template>
         </q-select>
 
+        <q-select v-if="canSwitchType" v-model="form.boardType" :options="switchTypeOptions" emit-value map-options
+          outlined color="teal-5" label="Board Type">
+          <template #prepend><q-icon name="category" color="grey-5" /></template>
+        </q-select>
+
+        <div v-if="typeChanged" class="text-caption text-cyan-4 q-pa-sm"
+          style="background: rgba(0,188,212,0.08); border-radius: 6px; border: 1px solid rgba(0,188,212,0.2)">
+          <template v-if="form.boardType === 'POD_ORDER'">
+            Board will become a POD Order board. Existing columns and cards are kept; a <b>Draft</b> column is added in front if the board has none. Enables Etsy import, order linking and designer roles.
+          </template>
+          <template v-else>
+            Board will become a General board. Cards and columns are kept; POD Order features (Etsy import, order linking) are hidden.
+          </template>
+        </div>
+
         <div v-if="!isEdit && form.boardType === 'POD_DESIGN'" class="text-caption text-amber-4 q-pa-sm"
           style="background: rgba(255,183,77,0.08); border-radius: 6px; border: 1px solid rgba(255,183,77,0.2)">
           POD Design boards have 10 fixed columns (Draft, Idea, Doing, etc.) that cannot be added, deleted, or renamed.
@@ -113,6 +128,13 @@ const form = ref({ name: '', description: '', coverColor: '#2E7D32', boardType: 
 
 const boardColumns = computed(() => props.columns || [])
 
+// Editing: only General <-> POD Order can be switched (POD Design boards carry design data).
+const originalType = computed(() => props.board?.boardType || null)
+const canSwitchType = computed(() => isEdit.value && !props.forceBoardType &&
+  (originalType.value === 'GENERAL' || originalType.value === 'POD_ORDER'))
+const switchTypeOptions = boardTypeOptions.filter(o => o.value !== 'POD_DESIGN')
+const typeChanged = computed(() => canSwitchType.value && form.value.boardType !== originalType.value)
+
 function toggleArchiveColumn (colId, checked) {
   const ids = form.value.archiveColumnIds || []
   if (checked) {
@@ -133,7 +155,9 @@ const handleSubmit = async () => {
   saving.value = true
   try {
     if (isEdit.value) {
-      await boardApi.update(props.board.id, form.value)
+      // Send boardType only when the user actually switched it.
+      const { boardType, ...rest } = form.value
+      await boardApi.update(props.board.id, typeChanged.value ? { ...rest, boardType } : rest)
       $q.notify({ type: 'positive', message: 'Board updated' })
     } else {
       await boardApi.create(form.value)
