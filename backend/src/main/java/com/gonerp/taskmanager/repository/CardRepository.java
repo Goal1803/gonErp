@@ -28,6 +28,23 @@ public interface CardRepository extends JpaRepository<Card, Long>, JpaSpecificat
 
     int countByColumnId(Long columnId);
 
+    // Lightweight index of every card (incl. archived) on the given boards:
+    // [cardId, cardName, archived, columnTitle, boardId, boardName].
+    // Used by the Etsy board import to detect orders that already have a card.
+    @Query("SELECT c.id, c.name, c.archived, col.title, b.id, b.name " +
+            "FROM Card c JOIN c.column col JOIN col.board b WHERE b.id IN :boardIds")
+    List<Object[]> findNameIndexByBoardIds(@Param("boardIds") List<Long> boardIds);
+
+    // Latest other card on the board whose SKU field contains the given SKU.
+    // Fallback for POD_ORDER bulk auto-assign / auto-cover on cards that have
+    // no linked EcomOrder (e.g. cards created by the Etsy board import).
+    @Query("SELECT c FROM Card c WHERE c.column.board.id = :boardId AND c.id <> :excludeCardId " +
+            "AND c.sku LIKE CONCAT('%', :sku, '%') ORDER BY c.createdAt DESC")
+    List<Card> findLatestBySkuContaining(@Param("boardId") Long boardId,
+                                         @Param("excludeCardId") Long excludeCardId,
+                                         @Param("sku") String sku,
+                                         org.springframework.data.domain.Pageable pageable);
+
     // Count cards created in a board within a date range
     @Query("SELECT COUNT(c) FROM Card c WHERE c.column.board.id = :boardId " +
             "AND c.createdAt >= :startDate AND c.createdAt < :endDate")

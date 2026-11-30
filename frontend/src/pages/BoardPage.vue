@@ -73,6 +73,10 @@
 
       <q-btn v-if="isPodDesign" flat dense icon="bar_chart" label="Dashboard" color="amber-5" size="sm"
         class="q-mr-sm" :to="`/tasks/${boardStore.board?.id}/dashboard`" />
+      <q-btn v-if="isPodOrder" flat dense icon="file_upload" label="Import Etsy" color="cyan-5" size="sm"
+        class="q-mr-sm" no-caps @click="showEtsyImport = true">
+        <q-tooltip>Import Etsy Sold Orders + Order Items CSV into the Draft column</q-tooltip>
+      </q-btn>
       <q-btn flat dense icon="group" label="Members" color="grey-5" size="sm"
         class="q-mr-sm" @click="showMembers = true" />
       <q-btn flat dense icon="edit" color="grey-5" size="sm"
@@ -363,6 +367,14 @@
       :board-type="boardStore.board?.boardType || 'GENERAL'"
       @updated="refreshBoard"
     />
+
+    <!-- Etsy order import (POD_ORDER) -->
+    <etsy-board-import-dialog
+      v-if="isPodOrder"
+      v-model="showEtsyImport"
+      :board-id="boardId"
+      @imported="refreshBoard"
+    />
   </q-page>
 </template>
 
@@ -385,6 +397,7 @@ import CardDetailDialog from 'src/components/CardDetailDialog.vue'
 import SearchResultsGridDialog from 'src/components/SearchResultsGridDialog.vue'
 import BoardFormDialog from 'src/components/BoardFormDialog.vue'
 import BoardMembersDialog from 'src/components/BoardMembersDialog.vue'
+import EtsyBoardImportDialog from 'src/components/EtsyBoardImportDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -406,6 +419,7 @@ const showCard = ref(false)
 const selectedCardId = ref(null)
 const showEditBoard = ref(false)
 const showMembers = ref(false)
+const showEtsyImport = ref(false)
 const addingColumn = ref(false)
 const newColTitle = ref('')
 const isConnected = ref(false)
