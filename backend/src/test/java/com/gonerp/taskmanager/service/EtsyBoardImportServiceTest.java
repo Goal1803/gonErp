@@ -51,6 +51,13 @@ class EtsyBoardImportServiceTest {
     }
 
     @Test
+    void saleDateFormattedUnambiguously() {
+        assertEquals("27 Nov 2026", EtsyBoardImportService.formatSaleDate("11/27/26"));
+        assertEquals("3 Nov 2026", EtsyBoardImportService.formatSaleDate("11/3/2026"));
+        assertEquals("garbage", EtsyBoardImportService.formatSaleDate("garbage"));
+    }
+
+    @Test
     void decodesNumericEntities() {
         assertEquals("Pet's Name & Design", EtsyImportFileReader.decode("Pet&#39;s Name &amp; Design"));
     }

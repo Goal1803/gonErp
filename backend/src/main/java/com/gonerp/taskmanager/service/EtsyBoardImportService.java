@@ -196,6 +196,9 @@ public class EtsyBoardImportService {
 
     String buildDescription(Map<String, String> order, List<Map<String, String>> items) {
         StringBuilder d = new StringBuilder();
+        String saleDate = formatSaleDate(firstNonBlank(val(order, "Sale Date"),
+                items.isEmpty() ? null : val(items.get(0), "Sale Date")));
+        if (saleDate != null) d.append("<b>Order date:</b> ").append(esc(saleDate)).append("<br><br>");
         boolean multi = items.size() > 1;
         for (int i = 0; i < items.size(); i++) {
             Map<String, String> it = items.get(i);
@@ -391,6 +394,23 @@ public class EtsyBoardImportService {
         if (skus.isEmpty()) return null;
         String joined = String.join(", ", skus);
         return joined.length() > 500 ? joined.substring(0, 500) : joined;
+    }
+
+    /**
+     * Etsy's Sale Date is US-style MM/DD/YY ("11/27/26"); show it unambiguously
+     * as "27 Nov 2026". Anything unparseable is shown as-is.
+     */
+    static String formatSaleDate(String raw) {
+        if (raw == null) return null;
+        for (String pattern : List.of("M/d/yy", "M/d/yyyy", "yyyy-MM-dd")) {
+            try {
+                return java.time.LocalDate.parse(raw.trim(), java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.US))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US));
+            } catch (java.time.format.DateTimeParseException ignored) {
+                // try next pattern
+            }
+        }
+        return raw;
     }
 
     /** US ZIPs lose leading zeros when the export passes through Excel (02721 → 2721). */
