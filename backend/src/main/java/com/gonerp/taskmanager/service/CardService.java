@@ -423,14 +423,11 @@ public class CardService {
                     skipped.add(skip(cardId, "Unknown", "Card not found"));
                     continue;
                 }
+                // Cards without a linked order (e.g. from the Etsy board import) fall back to the card's own SKU field.
                 EcomOrder order = ecomOrderRepository.findByCardId(cardId).orElse(null);
-                if (order == null) {
-                    skipped.add(skip(cardId, card.getName(), "No linked order"));
-                    continue;
-                }
-                List<String> skus = collectItemSkus(order);
+                List<String> skus = order != null ? collectItemSkus(order) : cardSkus(card);
                 if (skus.isEmpty()) {
-                    skipped.add(skip(cardId, card.getName(), "Order has no SKUs"));
+                    skipped.add(skip(cardId, card.getName(), order != null ? "Order has no SKUs" : "No linked order and card has no SKU"));
                     continue;
                 }
 
@@ -517,14 +514,11 @@ public class CardService {
                     skipped.add(skip(cardId, card.getName(), "Cover already set"));
                     continue;
                 }
+                // Cards without a linked order (e.g. from the Etsy board import) fall back to the card's own SKU field.
                 EcomOrder order = ecomOrderRepository.findByCardId(cardId).orElse(null);
-                if (order == null) {
-                    skipped.add(skip(cardId, card.getName(), "No linked order"));
-                    continue;
-                }
-                List<String> skus = collectItemSkus(order);
+                List<String> skus = order != null ? collectItemSkus(order) : cardSkus(card);
                 if (skus.isEmpty()) {
-                    skipped.add(skip(cardId, card.getName(), "Order has no SKUs"));
+                    skipped.add(skip(cardId, card.getName(), order != null ? "Order has no SKUs" : "No linked order and card has no SKU"));
                     continue;
                 }
 
@@ -588,8 +582,30 @@ public class CardService {
                 .toList();
     }
 
+    private List<String> cardSkus(Card card) {
+        if (card.getSku() == null || card.getSku().isBlank()) return List.of();
+        return Arrays.stream(card.getSku().split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+    }
+
     private Card findFallbackCard(EcomOrder selfOrder, Card selfCard, List<String> skus) {
         Long boardId = selfCard.getColumn().getBoard().getId();
+        if (selfOrder == null) {
+            // No linked order: latest other card on this board whose SKU field mentions any of the SKUs.
+            Card latest = null;
+            for (String sku : skus) {
+                List<Card> found = cardRepository.findLatestBySkuContaining(boardId, selfCard.getId(), sku, PageRequest.of(0, 1));
+                if (!found.isEmpty() && (latest == null
+                        || (found.get(0).getCreatedAt() != null && latest.getCreatedAt() != null
+                            && found.get(0).getCreatedAt().isAfter(latest.getCreatedAt())))) {
+                    latest = found.get(0);
+                }
+            }
+            return latest;
+        }
         List<EcomOrder> found = ecomOrderRepository.findLatestByItemSkuOverlap(
                 skus, selfOrder.getId(), boardId, PageRequest.of(0, 1));
         if (found.isEmpty()) return null;

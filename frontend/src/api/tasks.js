@@ -19,6 +19,21 @@ export const boardApi = {
   deleteType: (typeId) => api.delete(`/tasks/boards/types/${typeId}`)
 }
 
+// Etsy Orders + Order Items export → cards in a POD_ORDER board's Draft column.
+export const etsyBoardImportApi = {
+  importEtsy: (boardId, ordersFile, itemsFile) => {
+    const formData = new FormData()
+    formData.append('ordersFile', ordersFile)
+    formData.append('itemsFile', itemsFile)
+    return api.post(`/tasks/boards/${boardId}/import-etsy`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 600000
+    })
+  },
+  exportSkipped: (boardId, rows) => api.post(`/tasks/boards/${boardId}/import-etsy/skipped-export`, rows, {
+    responseType: 'blob', timeout: 120000
+  })
+}
+
 export const columnApi = {
   create: (boardId, data) => api.post(`/tasks/boards/${boardId}/columns`, data),
   update: (id, data) => api.put(`/tasks/columns/${id}`, data),
