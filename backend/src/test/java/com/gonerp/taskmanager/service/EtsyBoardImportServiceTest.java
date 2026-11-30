@@ -58,6 +58,22 @@ class EtsyBoardImportServiceTest {
     }
 
     @Test
+    void ordersSortedOldestFirstSameDayByReversedFileRow() {
+        // Etsy file order: newest first. Same-day IDs deliberately not chronological.
+        var orders = new java.util.LinkedHashMap<String, java.util.Map<String, String>>();
+        orders.put("4251000000", java.util.Map.of("Sale Date", "12/1/26"));
+        orders.put("4249000000", java.util.Map.of("Sale Date", "11/27/26")); // later on 27 Nov
+        orders.put("4250286717", java.util.Map.of("Sale Date", "11/27/26")); // earlier on 27 Nov
+        orders.put("4248000000", java.util.Map.of("Sale Date", "11/3/26"));
+        var items = new java.util.HashMap<String, List<java.util.Map<String, String>>>();
+        items.put("4247000000", List.of(java.util.Map.of("Sale Date", "11/21/26"))); // only in items file
+        var ids = new java.util.LinkedHashSet<String>(orders.keySet());
+        ids.addAll(items.keySet());
+        assertEquals(List.of("4248000000", "4247000000", "4250286717", "4249000000", "4251000000"),
+                EtsyBoardImportService.sortOldestFirst(ids, orders, items));
+    }
+
+    @Test
     void decodesNumericEntities() {
         assertEquals("Pet's Name & Design", EtsyImportFileReader.decode("Pet&#39;s Name &amp; Design"));
     }

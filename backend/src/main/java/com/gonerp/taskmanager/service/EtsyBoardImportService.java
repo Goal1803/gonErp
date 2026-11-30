@@ -101,8 +101,10 @@ public class EtsyBoardImportService {
             String id = val(r, "Order ID");
             if (id != null) itemsById.computeIfAbsent(id, k -> new ArrayList<>()).add(r);
         }
-        Set<String> allIds = new LinkedHashSet<>(ordersById.keySet());
-        allIds.addAll(itemsById.keySet());
+        Set<String> idSet = new LinkedHashSet<>(ordersById.keySet());
+        idSet.addAll(itemsById.keySet());
+        // Oldest order first, so the newest order ends up on top of the Draft column.
+        List<String> allIds = sortOldestFirst(idSet, ordersById, itemsById);
 
         Map<String, ExistingCard> existing = buildExistingIndex(board);
 
@@ -111,7 +113,6 @@ public class EtsyBoardImportService {
                 .columnTitle(draft.getTitle())
                 .build();
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        int position = cardRepository.countByColumnId(draft.getId());
 
         for (String orderId : allIds) {
             Map<String, String> order = ordersById.get(orderId);
@@ -146,8 +147,11 @@ public class EtsyBoardImportService {
             }
 
             try {
-                final int pos = ++position;
-                Card card = tx.execute(status -> createCard(draft, currentUser, orderId, order, items, sku, pos));
+                // Each new card goes to the top of Draft (position 1); existing cards shift down.
+                Card card = tx.execute(status -> {
+                    cardRepository.shiftPositionsFrom(draft.getId(), 1, 1);
+                    return createCard(draft, currentUser, orderId, order, items, sku, 1);
+                });
                 existing.put(orderId, new ExistingCard(card.getId(), card.getName(), false,
                         draft.getTitle(), board.getId(), board.getName()));
                 result.getCreated().add(CreatedRow.builder()
@@ -156,7 +160,6 @@ public class EtsyBoardImportService {
                 eventPublisher.publish(board.getId(), "CARD_CREATED", card.getId(), draft.getId(),
                         currentUser.getUserName(), CardSummaryResponse.from(card));
             } catch (Exception e) {
-                position--;
                 log.warn("Etsy board import: failed to create card for order {}: {}", orderId, e.getMessage());
                 result.getSkipped().add(skip.reasonCode("ERROR")
                         .reason("Error: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()))
@@ -171,6 +174,38 @@ public class EtsyBoardImportService {
                 boardId, currentUser.getUserName(), result.getTotalOrders(), result.getCreatedCount(),
                 result.getSkippedCount(), result.getErrorCount());
         return result;
+    }
+
+    /**
+     * Sorts order IDs oldest first. Etsy's Sale Date has no time of day, so
+     * orders of the same day are ordered by their row in the Sold Orders file:
+     * Etsy lists orders newest-first (by its internal order time), so a row
+     * further down is older. Order IDs are NOT reliably chronological (checked
+     * on real exports) and are only the last tie-breaker. Orders without a
+     * parseable date go last.
+     */
+    static List<String> sortOldestFirst(Collection<String> ids,
+                                        Map<String, Map<String, String>> ordersById,
+                                        Map<String, List<Map<String, String>>> itemsById) {
+        Map<String, java.time.LocalDate> dates = new HashMap<>();
+        Map<String, Integer> fileRow = new HashMap<>();
+        int row = 0;
+        for (String id : ordersById.keySet()) fileRow.put(id, row++); // ordersById keeps file order
+        for (String id : ids) {
+            List<Map<String, String>> items = itemsById.getOrDefault(id, List.of());
+            String raw = firstNonBlank(val(ordersById.get(id), "Sale Date"),
+                    items.isEmpty() ? null : val(items.get(0), "Sale Date"));
+            dates.put(id, parseSaleDate(raw));
+        }
+        Comparator<String> byDate = Comparator.comparing(dates::get,
+                Comparator.nullsLast(Comparator.naturalOrder()));
+        Comparator<String> byFileRowDesc = Comparator.comparing(fileRow::get,
+                Comparator.nullsLast(Comparator.<Integer>reverseOrder()));
+        Comparator<String> byId = Comparator.comparing((String id) -> id.matches("\\d{1,18}") ? Long.parseLong(id) : Long.MAX_VALUE)
+                .thenComparing(Comparator.naturalOrder());
+        List<String> sorted = new ArrayList<>(ids);
+        sorted.sort(byDate.thenComparing(byFileRowDesc).thenComparing(byId));
+        return sorted;
     }
 
     // ===================== card creation =====================
@@ -402,15 +437,20 @@ public class EtsyBoardImportService {
      */
     static String formatSaleDate(String raw) {
         if (raw == null) return null;
+        java.time.LocalDate d = parseSaleDate(raw);
+        return d == null ? raw : d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US));
+    }
+
+    static java.time.LocalDate parseSaleDate(String raw) {
+        if (raw == null) return null;
         for (String pattern : List.of("M/d/yy", "M/d/yyyy", "yyyy-MM-dd")) {
             try {
-                return java.time.LocalDate.parse(raw.trim(), java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.US))
-                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US));
+                return java.time.LocalDate.parse(raw.trim(), java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.US));
             } catch (java.time.format.DateTimeParseException ignored) {
                 // try next pattern
             }
         }
-        return raw;
+        return null;
     }
 
     /** US ZIPs lose leading zeros when the export passes through Excel (02721 → 2721). */
